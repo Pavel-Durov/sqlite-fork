@@ -909,6 +909,35 @@ static const char *vdbeMemTypeName(Mem *pMem){
 ** Execute as much of a VDBE program as we can.
 ** This is the core of sqlite3_step(). 
 */
+#ifdef USE_YK
+#include <yk.h>
+/* One per process, never dropped before exit. */
+static YkMT *yk_mt;
+static void __attribute__((destructor)) yk_fini(void){ if( yk_mt ) yk_mt_shutdown(yk_mt); }
+void sqlite3VdbeYkFree(Vdbe *p){
+  int i;
+  if( !p->aYkLoc ) return;
+  for(i=0; i<p->nOp; i++) yk_location_drop(p->aYkLoc[i]);
+  free(p->aYkLoc);
+  p->aYkLoc = 0;
+}
+/* A location only where a loop can close: the target of a backward jump.
+** Zeroed memory is a null location. */
+static void vdbeYkInit(Vdbe *p){
+  int i;
+  if( !yk_mt ) yk_mt = yk_mt_new(0);
+  sqlite3VdbeYkFree(p);
+  p->aYkOp = p->aOp;
+  p->aYkLoc = calloc(p->nOp, sizeof(YkLocation));
+  for(i=0; i<p->nOp; i++){
+    Op *pOp = &p->aOp[i];
+    if( (sqlite3OpcodeProperty[pOp->opcode] & (OPFLG_JUMP|OPFLG_JUMP0))
+     && pOp->p2>0 && pOp->p2<=i && yk_location_is_null(p->aYkLoc[pOp->p2]) ){
+      p->aYkLoc[pOp->p2] = yk_location_new();
+    }
+  }
+}
+#endif
 int sqlite3VdbeExec(
   Vdbe *p                    /* The VDBE */
 ){
@@ -994,7 +1023,15 @@ int sqlite3VdbeExec(
   }
   sqlite3EndBenignMalloc();
 #endif
+#ifdef USE_YK
+  YkLocation ykNull = yk_location_null();
+  if( p->aYkOp!=aOp ) vdbeYkInit(p);
+#endif
   for(pOp=&aOp[p->pc]; 1; pOp++){
+#ifdef USE_YK
+    /* aOp is a trigger's program while OP_Program runs: no locations there. */
+    yk_mt_control_point(yk_mt, aOp==p->aYkOp ? &p->aYkLoc[pOp-aOp] : &ykNull);
+#endif
     /* Errors are detected by individual opcodes, with an immediate
     ** jumps to abort_due_to_error. */
     assert( rc==SQLITE_OK );
@@ -1077,7 +1114,14 @@ int sqlite3VdbeExec(
     pOrigOp = pOp;
 #endif
  
+#ifdef USE_YK_PROMOTE
+    /* The program is fixed once prepared: with pOp constant in a trace, the
+    ** dispatch folds away. */
+    pOp = yk_promote(pOp);
+    switch( yk_idempotent_load(&pOp->opcode) ){
+#else
     switch( pOp->opcode ){
+#endif
 
 /*****************************************************************************
 ** What follows is a massive switch statement where each case implements a

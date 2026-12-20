@@ -3839,6 +3839,9 @@ void sqlite3VdbeDeleteAuxData(sqlite3 *db, AuxData **pp, int iOp, int mask){
 */
 static void sqlite3VdbeClearObject(sqlite3 *db, Vdbe *p){
   SubProgram *pSub, *pNext;
+#ifdef USE_YK
+  sqlite3VdbeYkFree(p);
+#endif
   assert( db!=0 );
   assert( p->db==0 || p->db==db );
   if( p->aColName ){

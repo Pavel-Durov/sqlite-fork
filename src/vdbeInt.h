@@ -498,6 +498,10 @@ struct Vdbe {
   ** initialized to zero or NULL */
 
   Op *aOp;                /* Space to hold the virtual machine's program */
+#ifdef USE_YK
+  Op *aYkOp;              /* The program aYkLoc was made for */
+  struct YkLocation *aYkLoc; /* One per op in aYkOp, null except at loop heads */
+#endif
   int nOp;                /* Number of instructions in the program */
   int nOpAlloc;           /* Slots allocated for aOp[] */
   Mem *aColName;          /* Column names to return */
@@ -636,6 +640,9 @@ u8 sqlite3VdbeOneByteSerialTypeLen(u8);
 #endif
 void sqlite3VdbeSerialGet(const unsigned char*, u32, Mem*);
 void sqlite3VdbeDeleteAuxData(sqlite3*, AuxData**, int, int);
+#ifdef USE_YK
+void sqlite3VdbeYkFree(Vdbe*);
+#endif
 
 int sqlite2BtreeKeyCompare(BtCursor *, const void *, int, int, int *);
 int sqlite3VdbeIdxKeyCompare(sqlite3*,VdbeCursor*,UnpackedRecord*,int*);
